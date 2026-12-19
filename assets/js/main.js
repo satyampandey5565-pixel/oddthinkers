@@ -163,10 +163,34 @@
     /* contact */
     const form = $('#brief', page);
     if (form) {
-      const note = $('#note', page), mail = $('.ways a[href^=mailto]', page).textContent;
-      const text = () => `What: ${$$('input:checked', form).map(i => i.value).join(', ') || 'Not sure yet'}\nFrom: ${form.who.value || '...'}\n\n${form.msg.value || '...'}`;
-      on(form, 'submit', e => { e.preventDefault(); location.href = `mailto:${mail}?subject=${encodeURIComponent('An odd brief' + (form.who.value ? ' from ' + form.who.value : ''))}&body=${encodeURIComponent(text())}`; note.textContent = `If your email app did not open, copy the brief and send it to ${mail}.`; });
-      on($('#copy', page), 'click', () => navigator.clipboard.writeText(text()).then(() => { note.textContent = `Copied. Paste it into an email to ${mail} or an Instagram message.`; }, () => { note.textContent = `Copying is blocked here. Please write to ${mail}.`; }));
+      const note = $('#note', page), done = $('#done', page), mail = $('.ways a[href^=mailto]', page).textContent;
+      const say = (t, bad) => { note.textContent = t; note.classList.toggle('bad', !!bad); };
+      const mailto = d => `mailto:${mail}?subject=${encodeURIComponent('An odd brief' + (d.name ? ' from ' + d.name : ''))}&body=${encodeURIComponent(`What: ${d.what || 'Not sure yet'}\nFrom: ${d.name}\nEmail: ${d.email}\nPhone: ${d.phone}\n\n${d.msg}`)}`;
+      on(form, 'submit', async e => {
+        e.preventDefault();
+        if (form.ariaBusy === 'true') return;
+        const v = k => form.elements[k].value.trim();
+        const d = { name: v('who'), email: v('email'), phone: v('phone'), msg: v('msg'), website: v('website'), what: $$('input:checked', form).map(i => i.value).join(', ') };
+        const badMail = d.email && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(d.email), n = d.phone.replace(/\D/g, '').length, badPhone = d.phone && (n < 8 || n > 15), none = !d.email && !d.phone;
+        form.elements.email.setAttribute('aria-invalid', !!(badMail || none)); form.elements.phone.setAttribute('aria-invalid', !!(badPhone || none));
+        if (none || badMail || badPhone) { say(none ? 'Leave an email or a phone number so I can reply.' : badMail ? 'That email address looks incomplete.' : 'That phone number looks too short or too long.', true); form.elements[badPhone && !badMail ? 'phone' : 'email'].focus(); return; }
+        if (!form.dataset.url) { location.href = mailto(d); say(`If your email app did not open, please write to ${mail}.`); return; }
+        form.ariaBusy = 'true'; say('Sending…');
+        try {
+          // plain text keeps this a simple request, which Google scripts accept from other sites
+          const r = await fetch(form.dataset.url, { method: 'POST', body: JSON.stringify(d), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: AbortSignal.timeout(25000) }).then(r => r.json());
+          if (!r.ok) throw r;
+          $('p', done).textContent = r.reply ? `Your idea is in my inbox, and a reply is on its way to ${d.email}. Check spam if it hides.` : d.phone ? 'Your idea is in my inbox. I’ll reach out on the number you left.' : 'Your idea is in my inbox. I’ll reply to you soon.';
+          const chat = $('a', done); if (chat) chat.hidden = !d.phone;
+          form.hidden = true; done.hidden = false; done.focus({ preventScroll: true });
+          if (!calm) gsap.from(done.children, { y: 50, opacity: 0, duration: .9, ease: 'expo.out', stagger: .08 });
+          ScrollTrigger.refresh();
+        } catch {
+          say('That did not go through. Your text is still here. ', true);
+          const a = document.createElement('a'); a.href = mailto(d); a.textContent = 'Send it by email instead.'; note.append(a);
+        }
+        form.ariaBusy = 'false';
+      });
     }
 
     /* scroll-driven motion */
