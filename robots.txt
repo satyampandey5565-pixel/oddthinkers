@@ -1,3 +1,0 @@
-User-agent: *
-Allow: /
-Sitemap: https://satyampandey5565-pixel.github.io/oddthinkers/sitemap.xml
